@@ -197,6 +197,35 @@ input[type="checkbox"] {
   max-width: 24rem;
 }
 
+.filter-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  margin-top: 0.75rem;
+}
+
+.filter-tab {
+  padding: 0.3rem 0.9rem;
+  font: inherit;
+  font-size: 0.9375rem;
+  color: var(--muted);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 99px;
+  cursor: pointer;
+}
+
+.filter-tab:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.filter-tab.active {
+  color: #fff;
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
 .button {
   display: inline-flex;
   align-items: center;

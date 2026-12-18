@@ -51,6 +51,31 @@ test("login gives the same error for a wrong email and a wrong password", async 
   assert.deepEqual(wrongPassword.body, wrongEmail.body);
 });
 
+test("repeated failed logins are blocked for that email only", async () => {
+  const target = await loginAs("employee", "Tara");
+  const other = await loginAs("employee", "Omar");
+  const login = (email, password) => api("post", "/auth/login").send({ email, password });
+
+  for (let i = 0; i < 4; i += 1) await login(target.email, "wrong123").expect(401);
+  await login(other.email, "secret12").expect(200); // must not reset Tara's count
+  await login(target.email.toUpperCase(), "wrong123").expect(401);
+
+  const blocked = await login(target.email, "secret12").expect(429);
+  assert.ok(Number(blocked.headers["retry-after"]) > 0);
+  assert.ok(blocked.body.message);
+  await login(other.email, "secret12").expect(200);
+});
+
+test("a successful login clears earlier failed attempts", async () => {
+  const user = await loginAs("employee", "Lena");
+  const login = (password) => api("post", "/auth/login").send({ email: user.email, password });
+
+  for (let i = 0; i < 4; i += 1) await login("wrong123").expect(401);
+  await login("secret12").expect(200);
+  for (let i = 0; i < 4; i += 1) await login("wrong123").expect(401);
+  await login("secret12").expect(200);
+});
+
 test("protected routes reject missing, invalid, expired and deleted-user tokens", async () => {
   const user = await loginAs("employee", "Meera");
   const expired = jwt.sign({ id: user.id }, process.env.JWT_SECRET, { expiresIn: -1 });

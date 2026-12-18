@@ -9,7 +9,7 @@ OnboardX is an employee onboarding app built with the MERN stack. New joiners of
 **HR can**
 
 - See how many employees have finished, which documents need review, and how many tasks are overdue
-- Add, search, edit and delete employees
+- Add, edit and delete employees, search them, and filter by progress
 - Give a new employee a starter checklist of 4 tasks and 3 documents
 - Add and delete tasks, with optional details and due dates
 - Request documents, download them, and approve or reject them with a reason
@@ -63,7 +63,7 @@ server/
     app.js           Express app and routes
     config/          database connection, required settings, starter checklist
     routes/          which URL runs which controller, and who may use it
-    middleware/      login and role checks, file uploads, error responses
+    middleware/      login and role checks, login limit, file uploads, error responses
     controllers/     what each request does
     models/          User, Task and Document
     utils/           validation, progress and error helpers
@@ -160,7 +160,7 @@ Every route except health, register and login needs an `Authorization: Bearer <t
 | POST | `/api/documents/:id/file` | Employee | Upload own document |
 | GET | `/api/documents/:id/file` | Owner or HR | Download a document |
 
-Errors are returned as `{ "message": "..." }` with status 400 (invalid input), 401 (not logged in), 403 (wrong role), 404 (not found) or 409 (conflicts with existing data).
+Errors are returned as `{ "message": "..." }` with status 400 (invalid input), 401 (not logged in), 403 (wrong role), 404 (not found), 409 (conflicts with existing data) or 429 (too many login attempts).
 
 ## Testing
 
@@ -169,13 +169,15 @@ cd server
 npm test
 ```
 
-The 14 API tests use the cluster in `MONGO_URI`, but in temporary databases that are deleted afterwards. They cover login, role restrictions, access to other people's data, employee management, tasks, the document review workflow, upload limits and bad input.
+The 16 API tests use the cluster in `MONGO_URI`, but in temporary databases that are deleted afterwards. They cover login, the login limit, role restrictions, access to other people's data, employee management, tasks, the document review workflow, upload limits and bad input.
 
 The main HR and employee workflows were also run in Microsoft Edge with a browser script, including a check for sideways scrolling at phone width. That script is not part of this repository.
 
 ## AI development experience
 
-Two AI tools were used. Code0 wrote the first version of the user model and login API, described below. Claude Code wrote the server setup, the fixes to Code0's code, the remaining API, the React frontend, the tests and this README.
+Two AI tools were used. Code0 wrote the first versions of the three features described below. Claude Code reviewed, tested and fixed them, and wrote the server setup, the remaining API, the React frontend, the tests and this README.
+
+**Verification:** I tested the running app myself, in addition to the automated tests and the browser checks done with Claude Code. The problems found in Code0's output, and how they were fixed, are listed under each task.
 
 ### Code0 task 1: User model, register and login
 
@@ -188,11 +190,31 @@ Two AI tools were used. Code0 wrote the first version of the user model and logi
 - **Changes made:** the hook now relies on its async function, `role` is ignored when registering, and input types are checked. The routes were also connected to the existing Express app in place of the separate `index.js` that Code0 created.
 - **Outcome:** register and login work, and the problems above are covered by the automated tests. The code was later split into a controller, routes and shared validation.
 
+### Code0 task 2: Limit on login attempts
+
+- **Asked for:** a limit on repeated `POST /api/auth/login` attempts that returns status 429 with a JSON message.
+- **Code0 produced:** a small limiter with no new package. It allows 5 attempts in 15 minutes, sends a `Retry-After` header, and clears the count after a successful login.
+- **Review found:**
+  - Attempts were counted by network address only, and any successful login cleared the count. Someone could keep guessing a password by logging in to their own account in between.
+  - People sharing an office network would have been locked out together.
+  - Old records were never removed from memory.
+- **Changes made:** attempts are now counted for each email from each address, and expired records are removed. The limiter was moved to its own file in `middleware`.
+- **Outcome:** two new API tests cover blocking and clearing the count. In the browser, the sixth failed attempt shows the message.
+
+### Code0 task 3: Filter employees by progress
+
+- **Asked for:** All, In progress and Finished filters on the employee list, without breaking the search.
+- **Code0 produced:** the filter buttons, the filtering logic and matching styles, using the app's existing colours.
+- **Testing found:** the filter and search worked together correctly. Screen readers could not tell which filter was selected, and the empty message mentioned only the search.
+- **Changes made:** added `aria-pressed` to the buttons and updated the message.
+- **Outcome:** checked in the browser with sample employees, with the filter and search used separately and together, and at phone width. Employees with nothing assigned appear under In progress.
+
 ## Known limitations
 
 - Uploaded files are stored on the server's disk, so a host that clears its disk would lose them.
 - File types are checked by the type the browser reports, not by the file's contents.
-- There is no limit on repeated login attempts, and no password reset by email.
+- The login limit is kept in memory, so it resets when the server restarts. It does not stop someone trying one password on many emails.
+- Passwords cannot be reset by email.
 - Changing a password does not log out other devices. Their logins last until the token expires.
 - The login token is kept in the browser's local storage, which a script injected into the page could read.
 - The employee list loads everyone at once, so a very large company would need paging.
